@@ -1,102 +1,87 @@
 # Despregamento en Portainer usando GHCR
 
-A imaxe Docker publícase automaticamente en GitHub Container Registry (GHCR) mediante GitHub Actions.
-Portainer non necesita o código fonte nin facer `docker build`.
+A imaxe publícase en GHCR mediante GitHub Actions. O stack usa dous volumes Docker persistentes:
 
-## 1. Publicar o repositorio en GitHub
+- `survey_auth_config`: contén `/config/config.yml` con SMTP, HMAC e claves Ed25519.
+- `survey_auth_data`: contén `/data/auth.db`.
 
-Sube este proxecto a un repositorio. Ao facer `push` a `main`, o workflow **Build and publish Docker image** crea:
+O Docker Compose non contén ningún segredo.
 
-```text
-ghcr.io/USUARIO_O_ORGANIZACION/NOME_REPOSITORIO:latest
-```
+## 1. Crear os volumes
 
-Ao crear un tag, por exemplo:
+No host Docker:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+docker volume create survey_auth_config
+docker volume create survey_auth_data
 ```
 
-créanse tamén etiquetas como:
+## 2. Crear o primeiro `config.yml`
 
-```text
-:1.0.0
-:1.0
-:sha-...
-```
-
-Para unha enquisa en produción recoméndase fixar unha versión (`:1.0.0`) en vez de `:latest`.
-
-## 2. Visibilidade de GHCR
-
-Se a imaxe é pública, Portainer pode descargala sen credenciais.
-Se é privada, engade GHCR como registry en Portainer usando un GitHub Personal Access Token con permiso `read:packages`.
-
-## 3. Preparar directorios no host Docker
-
-Por SSH no servidor:
-
-```bash
-sudo mkdir -p /opt/anonymous-survey-auth/{config,data,keys}
-sudo chown -R 1000:1000 /opt/anonymous-survey-auth
-```
-
-Copia e adapta o exemplo de configuración:
-
-```bash
-cp config/surveys.example.yml /opt/anonymous-survey-auth/config/surveys.yml
-```
-
-As claves e a base de datos **non** se gardan en GitHub.
-
-## 4. Crear o stack en Portainer
-
-En **Stacks → Add stack → Web editor**, pega o contido de `docker-compose.portainer.yml`.
-
-Engade estas variables de ambiente no stack:
-
-```text
-IMAGE=ghcr.io/usuario-ou-organizacion/repositorio:1.0.0
-APP_DIR=/opt/anonymous-survey-auth
-PUID=1000
-PGID=1000
-PORT=8000
-HMAC_SECRET=<segredo aleatorio longo>
-SMTP_USERNAME=<usuario SMTP>
-SMTP_PASSWORD=<contrasinal SMTP>
-```
-
-Podes crear `HMAC_SECRET` con:
-
-```bash
-python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
-```
-
-## 5. Xerar as claves da enquisa
-
-A imaxe inclúe tamén a ferramenta de consola. Desde SSH no host, usando exactamente a mesma imaxe que o stack:
+Usa a mesma imaxe que vas despregar:
 
 ```bash
 docker run --rm \
-  --user "$(id -u):$(id -g)" \
-  -v /opt/anonymous-survey-auth/config:/config:ro \
-  -v /opt/anonymous-survey-auth/keys:/keys \
+  -v survey_auth_config:/config \
   --entrypoint python \
-  ghcr.io/usuario-ou-organizacion/repositorio:1.0.0 \
-  -m app.cli --config /config/surveys.yml init-keys
+  ghcr.io/USUARIO/REPOSITORIO:1.0.0 \
+  -m app.cli --config /config/config.yml init-config
 ```
 
-Logo desprega ou reinicia o stack.
+`init-config` copia o exemplo incluído na imaxe e xera automaticamente un `hmac_secret` aleatorio.
 
-## 6. Actualizar
+Edita despois `/config/config.yml`. Por exemplo, temporalmente cun contedor Alpine:
 
-Para pasar de `1.0.0` a `1.0.1`, cambia só:
+```bash
+docker run --rm -it \
+  -v survey_auth_config:/config \
+  alpine:3.22 vi /config/config.yml
+```
+
+Configura como mínimo SMTP, remitente, URL de Google Forms, dominios admitidos e textos.
+
+> `config.yml` é o ficheiro sensible: contén credenciais SMTP, HMAC e, despois do seguinte paso, as claves privadas. Non debe subirse a Git.
+
+## 3. Xerar as claves Ed25519
+
+Coas enquisas xa definidas:
+
+```bash
+docker run --rm \
+  -v survey_auth_config:/config \
+  --entrypoint python \
+  ghcr.io/USUARIO/REPOSITORIO:1.0.0 \
+  -m app.cli --config /config/config.yml init-keys
+```
+
+Isto introduce `signing.private_key` e `signing.public_key` dentro de cada enquisa do propio `config.yml`. Non existe xa un volume `/keys` separado.
+
+Se engades unha nova enquisa no futuro deixando as claves baleiras, podes executar de novo `init-keys`: só xerará as que falten.
+
+## 4. Crear o stack
+
+En **Stacks → Add stack → Web editor**, pega `docker-compose.portainer.yml`.
+
+A única variable obrigatoria do stack é a imaxe:
 
 ```text
-IMAGE=ghcr.io/.../repositorio:1.0.1
+IMAGE=ghcr.io/usuario/repositorio:1.0.0
 ```
 
-e usa **Update the stack** / **Pull latest image** en Portainer.
+Opcionalmente:
 
-Durante unha enquisa activa é mellor manter unha versión fixa e actualizar só despois de probala.
+```text
+PORT=8000
+```
+
+Non introduzas HMAC nin credenciais SMTP en Portainer: xa están en `config.yml`.
+
+## 5. Actualizar
+
+Para pasar de `1.0.0` a `1.0.1`, cambia só `IMAGE` e actualiza o stack. Os volumes de configuración e datos non cambian.
+
+Durante unha enquisa activa é preferible manter unha versión fixa e non usar `latest`.
+
+## Copia de seguridade
+
+Fai copia de ambos volumes, especialmente `survey_auth_config`: perder o HMAC ou a clave privada dunha enquisa activa impediría manter correctamente o estado e verificar/emitir tokens co mesmo material criptográfico.

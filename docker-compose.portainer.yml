@@ -1,22 +1,17 @@
 services:
   auth:
-    image: "${IMAGE:?Set IMAGE to the GHCR image, e.g. ghcr.io/org/repo:1.0.0}"
+    image: "${IMAGE:?Set IMAGE to the GHCR image, e.g. ghcr.io/chavaone/anonymous-survey-auth:1.0.0}"
     restart: unless-stopped
-    user: "${PUID:-1000}:${PGID:-1000}"
 
     environment:
-      CONFIG_PATH: /config/surveys.yml
-      HMAC_SECRET: "${HMAC_SECRET}"
-      SMTP_USERNAME: "${SMTP_USERNAME}"
-      SMTP_PASSWORD: "${SMTP_PASSWORD}"
+      CONFIG_PATH: /config/config.yml
 
     volumes:
-      - "${APP_DIR:-/opt/anonymous-survey-auth}/config:/config:ro"
-      - "${APP_DIR:-/opt/anonymous-survey-auth}/data:/data"
-      - "${APP_DIR:-/opt/anonymous-survey-auth}/keys:/keys:ro"
+      - survey_auth_config:/config:ro
+      - survey_auth_data:/data
 
     ports:
-      - "127.0.0.1:${PORT:-8000}:8000"
+      - "${PORT:-8000}:8000"
 
     healthcheck:
       test:
@@ -28,3 +23,19 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  tools:
+    image: "${IMAGE:?Set IMAGE to the GHCR image}"
+    profiles: ["tools"]
+    environment:
+      CONFIG_PATH: /config/config.yml
+    volumes:
+      - survey_auth_config:/config
+      - survey_auth_data:/data
+    entrypoint: ["python", "-m", "app.cli", "--config", "/config/config.yml"]
+
+volumes:
+  survey_auth_config:
+    name: survey_auth_config
+  survey_auth_data:
+    name: survey_auth_data

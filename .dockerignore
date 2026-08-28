@@ -2,10 +2,8 @@
 .github
 .env
 .env.*
-!.env.example
 data
-keys
-config/surveys.yml
+config/config.yml
 __pycache__
 .pytest_cache
 .venv
@@ -13,6 +11,5 @@ venv
 *.py[cod]
 *.db
 *.sqlite*
-*.pem
 *.csv
 *.xlsx

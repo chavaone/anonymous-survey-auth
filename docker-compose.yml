@@ -3,29 +3,22 @@ services:
     build: .
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
-    env_file:
-      - .env
     environment:
-      CONFIG_PATH: /config/surveys.yml
+      CONFIG_PATH: /config/config.yml
     volumes:
       - ./config:/config:ro
       - ./data:/data
-      - ./keys:/keys:ro
     ports:
       - "127.0.0.1:8000:8000"
 
-  # Same image, but with writable keys and no network service.
-  # It only runs when explicitly invoked, e.g. `docker compose run --rm tools init-keys`.
+  # Utility container. /config is writable because init-keys updates config.yml.
   tools:
     build: .
     profiles: ["tools"]
     user: "${PUID:-1000}:${PGID:-1000}"
-    env_file:
-      - .env
     environment:
-      CONFIG_PATH: /config/surveys.yml
+      CONFIG_PATH: /config/config.yml
     volumes:
-      - ./config:/config:ro
+      - ./config:/config
       - ./data:/data
-      - ./keys:/keys
-    entrypoint: ["python", "-m", "app.cli", "--config", "/config/surveys.yml"]
+    entrypoint: ["python", "-m", "app.cli", "--config", "/config/config.yml"]

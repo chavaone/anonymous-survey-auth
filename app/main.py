@@ -9,8 +9,8 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 
-from .config import ConfigError, Settings, SurveyConfig, load_config
-from .crypto import email_fingerprint, issue_token, load_private_key
+from .config import Settings, SurveyConfig, load_config
+from .crypto import email_fingerprint, issue_token, load_private_key_pem, load_public_key_pem
 from .db import claim_email, init_db, release_email
 from .mailer import Mailer
 from .ratelimit import GlobalRateLimiter
@@ -21,15 +21,14 @@ templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    config_path = os.getenv("CONFIG_PATH", "/config/surveys.yml")
+    config_path = os.getenv("CONFIG_PATH", "/config/config.yml")
     settings = load_config(config_path)
-    # Fail at startup if the secret or key files are missing.
-    settings.app.hmac_secret()
+    # Fail at startup if configured signing keys are invalid.
+    settings.security.secret_bytes()
     for survey in settings.surveys.values():
         if survey.enabled:
-            load_private_key(survey.private_key)
-            if not survey.public_key.exists():
-                raise ConfigError(f"Public key not found: {survey.public_key}")
+            load_private_key_pem(survey.private_key_pem)
+            load_public_key_pem(survey.public_key_pem)
 
     init_db(settings.app.database_path)
     app.state.settings = settings
@@ -140,7 +139,7 @@ def request_token(
         )
 
     fingerprint = email_fingerprint(
-        settings.app.hmac_secret(), survey.survey_id, normalized
+        settings.security.secret_bytes(), survey.survey_id, normalized
     )
 
     # Claim before SMTP so concurrent requests cannot generate two valid tokens.
@@ -149,7 +148,7 @@ def request_token(
         return _render(request, "sent.html", survey=survey)
 
     try:
-        private_key = load_private_key(survey.private_key)
+        private_key = load_private_key_pem(survey.private_key_pem)
         token = issue_token(survey.survey_id, private_key)
         request.app.state.mailer.send_token(normalized, survey, token)
     except Exception:
@@ -170,7 +169,7 @@ def request_token(
 def public_key(request: Request, survey_id: str):
     survey = _survey_or_404(request, survey_id)
     return PlainTextResponse(
-        survey.public_key.read_text(encoding="ascii"),
+        survey.public_key_pem + ("\n" if not survey.public_key_pem.endswith("\n") else ""),
         media_type="application/x-pem-file",
         headers={"Content-Disposition": f'inline; filename="{survey_id}-public.pem"'},
     )

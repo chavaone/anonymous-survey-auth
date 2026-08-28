@@ -1,23 +1,17 @@
-from pathlib import Path
-
 from app.crypto import (
     email_fingerprint,
-    generate_keypair,
+    generate_keypair_pem,
     issue_token,
-    load_private_key,
-    load_public_key,
+    load_private_key_pem,
+    load_public_key_pem,
     verify_token,
 )
 
 
-def test_token_roundtrip_and_tamper(tmp_path: Path):
-    private = tmp_path / "private.pem"
-    public = tmp_path / "public.pem"
-    assert generate_keypair(private, public)
-    assert not generate_keypair(private, public)
-
-    token = issue_token("docentes-2026", load_private_key(private))
-    pub = load_public_key(public)
+def test_token_roundtrip_and_tamper():
+    private_pem, public_pem = generate_keypair_pem()
+    token = issue_token("docentes-2026", load_private_key_pem(private_pem))
+    pub = load_public_key_pem(public_pem)
     assert verify_token(token, "docentes-2026", pub)
     assert not verify_token(token, "outra-enquisa", pub)
 

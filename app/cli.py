@@ -3,42 +3,121 @@ from __future__ import annotations
 import argparse
 import csv
 import os
+import secrets
 import sys
 from collections import Counter
 from pathlib import Path
 
+import yaml
 from email_validator import EmailNotValidError, validate_email
 
 from .config import load_config
 from .crypto import (
     email_fingerprint,
-    generate_keypair,
-    load_public_key,
+    generate_keypair_pem,
+    load_public_key_pem,
     verify_token,
 )
 from .db import init_db, reset_email
 
 
-def cmd_init_keys(args: argparse.Namespace) -> int:
-    settings = load_config(args.config)
-    selected = (
-        [settings.surveys[args.survey]]
-        if args.survey
-        else list(settings.surveys.values())
+class _ConfigDumper(yaml.SafeDumper):
+    pass
+
+
+def _str_presenter(dumper, data: str):
+    style = "|" if "\n" in data else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", data, style=style)
+
+
+_ConfigDumper.add_representer(str, _str_presenter)
+
+
+def _dump_config(path: Path, raw: dict) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(
+        yaml.dump(raw, Dumper=_ConfigDumper, allow_unicode=True, sort_keys=False, width=1000),
+        encoding="utf-8",
     )
-    for survey in selected:
-        created = generate_keypair(survey.private_key, survey.public_key)
-        status = "created" if created else "already exists"
-        print(f"{survey.survey_id}: {status}")
-        print(f"  private: {survey.private_key}")
-        print(f"  public:  {survey.public_key}")
+    try:
+        tmp.chmod(0o600)
+    except OSError:
+        pass
+    tmp.replace(path)
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+def cmd_init_config(args: argparse.Namespace) -> int:
+    config_path = Path(args.config)
+    if config_path.exists():
+        print(f"Configuration already exists: {config_path}")
+        return 0
+
+    example_path = Path(args.example)
+    raw = yaml.safe_load(example_path.read_text(encoding="utf-8")) or {}
+    security = raw.setdefault("security", {})
+    security["hmac_secret"] = secrets.token_urlsafe(48)
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    _dump_config(config_path, raw)
+    print(f"Created: {config_path}")
+    print("A random HMAC secret was generated. Edit SMTP settings and surveys, then run init-keys.")
+    return 0
+
+
+def cmd_init_keys(args: argparse.Namespace) -> int:
+    config_path = Path(args.config)
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    surveys = raw.get("surveys")
+    if not isinstance(surveys, dict):
+        raise RuntimeError("surveys must be a YAML mapping")
+
+    selected_ids = [args.survey] if args.survey else list(surveys.keys())
+    changed = False
+
+    for survey_id in selected_ids:
+        if survey_id not in surveys:
+            raise KeyError(survey_id)
+        item = surveys[survey_id]
+        if not isinstance(item, dict):
+            raise RuntimeError(f"surveys.{survey_id} must be a YAML mapping")
+
+        signing = item.setdefault("signing", {})
+        if not isinstance(signing, dict):
+            raise RuntimeError(f"surveys.{survey_id}.signing must be a YAML mapping")
+
+        private_pem = str(signing.get("private_key") or "").strip()
+        public_pem = str(signing.get("public_key") or "").strip()
+        if private_pem or public_pem:
+            if private_pem and public_pem:
+                print(f"{survey_id}: already exists")
+                continue
+            raise RuntimeError(
+                f"{survey_id}: only one signing key is configured; refusing to overwrite"
+            )
+
+        private_pem, public_pem = generate_keypair_pem()
+        signing["private_key"] = private_pem
+        signing["public_key"] = public_pem
+        changed = True
+        print(f"{survey_id}: created")
+
+    if changed:
+        # Atomic replace. Multiline PEM values are written as readable YAML blocks.
+        _dump_config(config_path, raw)
+        print(f"Updated: {config_path}")
+
+    # Ensure the resulting configuration is fully valid.
+    load_config(config_path)
     return 0
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
     settings = load_config(args.config)
     survey = settings.surveys[args.survey]
-    ok = verify_token(args.token, survey.survey_id, load_public_key(survey.public_key))
+    ok = verify_token(args.token, survey.survey_id, load_public_key_pem(survey.public_key_pem))
     print("VALID" if ok else "INVALID")
     return 0 if ok else 1
 
@@ -46,7 +125,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 def cmd_filter_csv(args: argparse.Namespace) -> int:
     settings = load_config(args.config)
     survey = settings.surveys[args.survey]
-    public_key = load_public_key(survey.public_key)
+    public_key = load_public_key_pem(survey.public_key_pem)
 
     input_path = Path(args.input)
     output_path = Path(args.output)
@@ -117,7 +196,7 @@ def cmd_reset_email(args: argparse.Namespace) -> int:
         print("Email domain is not allowed for this survey", file=sys.stderr)
         return 2
 
-    fingerprint = email_fingerprint(settings.app.hmac_secret(), survey.survey_id, email)
+    fingerprint = email_fingerprint(settings.security.secret_bytes(), survey.survey_id, email)
     init_db(settings.app.database_path)
     removed = reset_email(settings.app.database_path, survey.survey_id, fingerprint)
     print("RESET" if removed else "NOT_FOUND")
@@ -132,12 +211,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Survey credential service utilities")
     parser.add_argument(
         "--config",
-        default=os.getenv("CONFIG_PATH", "config/surveys.yml"),
+        default=os.getenv("CONFIG_PATH", "config/config.yml"),
         help="YAML configuration path",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("init-keys", help="Generate missing Ed25519 keypairs")
+    p = sub.add_parser("init-config", help="Create config.yml from the bundled example")
+    p.add_argument("--example", default="/srv/config.example.yml", help="Example configuration path")
+    p.set_defaults(func=cmd_init_config)
+
+    p = sub.add_parser("init-keys", help="Generate missing Ed25519 keypairs inside config.yml")
     p.add_argument("--survey", help="Only initialize this survey")
     p.set_defaults(func=cmd_init_keys)
 

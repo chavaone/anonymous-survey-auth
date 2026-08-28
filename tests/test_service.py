@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.crypto import generate_keypair, load_public_key, verify_token
+from app.crypto import generate_keypair_pem, load_public_key_pem, verify_token
 from app.main import app
 
 
@@ -16,21 +16,22 @@ class FakeMailer:
 
 
 def test_issue_once_without_storing_email_or_token(tmp_path: Path, monkeypatch):
-    private = tmp_path / "private.pem"
-    public = tmp_path / "public.pem"
-    generate_keypair(private, public)
+    private_pem, public_pem = generate_keypair_pem()
     db = tmp_path / "auth.db"
-    cfg = tmp_path / "surveys.yml"
+    cfg = tmp_path / "config.yml"
     cfg.write_text(
         f"""
 app:
   database_path: "{db}"
-  hmac_secret_env: "TEST_HMAC_SECRET"
   max_emails_per_minute: 0
+security:
+  hmac_secret: "{'x' * 48}"
 smtp:
   host: "smtp.invalid"
   port: 587
   security: "starttls"
+  username: "test-user"
+  password: "test-password"
   from_email: "test@example.org"
 surveys:
   docentes-2026:
@@ -39,17 +40,19 @@ surveys:
     description: ""
     allowed_domains: ["edu.xunta.gal"]
     form_url: "https://example.org/form"
-    private_key: "{private}"
-    public_key: "{public}"
     email_subject: "Code"
     email_body: |
       Token: {{token}}
       Form: {{form_url}}
+    signing:
+      private_key: |
+{''.join('        ' + line for line in private_pem.splitlines(True))}
+      public_key: |
+{''.join('        ' + line for line in public_pem.splitlines(True))}
 """,
         encoding="utf-8",
     )
     monkeypatch.setenv("CONFIG_PATH", str(cfg))
-    monkeypatch.setenv("TEST_HMAC_SECRET", "x" * 48)
 
     fake = FakeMailer()
     with TestClient(app) as client:
@@ -60,9 +63,8 @@ surveys:
         recipient, survey_id, token = fake.sent[0]
         assert recipient == "persoa@edu.xunta.gal"
         assert survey_id == "docentes-2026"
-        assert verify_token(token, survey_id, load_public_key(public))
+        assert verify_token(token, survey_id, load_public_key_pem(public_pem))
 
-        # A second request for the same normalized address must not issue again.
         r = client.post("/s/docentes-2026", data={"email": "persoa@EDU.XUNTA.GAL"})
         assert r.status_code == 200
         assert len(fake.sent) == 1

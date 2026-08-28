@@ -47,7 +47,7 @@ Ademais, o HMAC inclúe o ID da enquisa: o mesmo correo produce identificadores 
 ```text
 app/                              aplicación FastAPI
 tests/                            probas automatizadas
-config/surveys.example.yml        configuración de exemplo
+config/config.example.yml         configuración de exemplo
 Dockerfile                        imaxe do servizo
 docker-compose.yml                desenvolvemento/local
 docker-compose.portainer.yml      despregamento desde GHCR en Portainer
@@ -59,10 +59,8 @@ PORTAINER.md                      guía de Portainer
 Os datos reais quedan fóra de Git:
 
 ```text
-config/surveys.yml
+config/config.yml
 data/auth.db
-keys/*-private.pem
-keys/*-public.pem
 .env
 ```
 
@@ -135,73 +133,67 @@ A guía completa está en **[PORTAINER.md](PORTAINER.md)**.
 
 # Configuración
 
-## 1. Preparar ficheiros locais
+Toda a configuración sensible e funcional vive nun único `config/config.yml`. O Compose só indica a ruta mediante `CONFIG_PATH`; non contén credenciais nin claves.
 
-Para desenvolvemento ou uso con `docker compose`:
+## 1. Crear a configuración local
 
 ```bash
-cp config/surveys.example.yml config/surveys.yml
 cp .env.example .env
-mkdir -p data keys
+mkdir -p data
+docker compose build
+docker compose run --rm tools init-config
 ```
 
-Xera `HMAC_SECRET`:
-
-```bash
-python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
-```
-
-E introdúceo en `.env`, xunto coas credenciais SMTP:
-
-```text
-HMAC_SECRET=...
-SMTP_USERNAME=...
-SMTP_PASSWORD=...
-```
-
-## 2. Definir as enquisas
-
-Toda a configuración está en `config/surveys.yml`.
-
-Exemplo:
+`init-config` crea `config/config.yml` e xera un HMAC aleatorio. Edita despois o ficheiro. O esquema principal é:
 
 ```yaml
-surveys:
-  docentes-2026:
-    enabled: true
-    title: "Enquisa ao profesorado galego 2026"
-    description: "Enquisa anónima para persoal con correo corporativo."
-    allowed_domains:
-      - "edu.xunta.gal"
-    form_url: "https://docs.google.com/forms/..."
-    private_key: "/keys/docentes-2026-private.pem"
-    public_key: "/keys/docentes-2026-public.pem"
-    email_subject: "Código de participación"
-    email_body: |
-      Ola,
+app:
+  title: "Credenciais para enquisas"
+  database_path: "/data/auth.db"
+  max_emails_per_minute: 120
 
-      O teu código único de participación é:
+security:
+  hmac_secret: "UN_SEGREDO_ALEATORIO_LONGO"
 
-      {token}
-
-      Enquisa:
-      {form_url}
-```
-
-Podes ter tantas enquisas como queiras no mesmo YAML. Cada unha debe ter un ID distinto e a súa propia parella de claves.
-
-## 3. SMTP
-
-O exemplo está preparado para Amazon SES mediante STARTTLS no porto 587:
-
-```yaml
 smtp:
   host: "email-smtp.eu-west-1.amazonaws.com"
   port: 587
   security: "starttls"
+  username: "USUARIO_SMTP"
+  password: "CONTRASINAL_SMTP"
+  from_email: "credenciais@exemplo.gal"
+  from_name: "Enquisas"
+
+surveys:
+  docentes-2026:
+    enabled: true
+    title: "Enquisa ao profesorado galego 2026"
+    allowed_domains: ["edu.xunta.gal"]
+    form_url: "https://docs.google.com/forms/..."
+    email_subject: "Código de participación"
+    email_body: |
+      Ola,
+      O teu código é:
+      {token}
+      {form_url}
+    signing:
+      private_key: ""
+      public_key: ""
 ```
 
-Pódese usar calquera relay SMTP cambiando o bloque `smtp:`.
+`config/config.yml` está ignorado por Git porque contén o HMAC, as credenciais SMTP e as claves privadas.
+
+## 2. Xerar as claves das enquisas
+
+Unha vez configuradas as enquisas:
+
+```bash
+docker compose run --rm tools init-keys
+```
+
+O comando escribe directamente `signing.private_key` e `signing.public_key` dentro de `config.yml`. Se unha enquisa xa ten ambas claves, non as substitúe.
+
+Para Portainer con volumes Docker consulta **[PORTAINER.md](PORTAINER.md)**.
 
 ---
 
@@ -213,7 +205,7 @@ Construír:
 docker compose build
 ```
 
-Xerar as claves das enquisas configuradas:
+Xerar as claves das enquisas configuradas, se aínda están baleiras:
 
 ```bash
 docker compose run --rm tools init-keys
@@ -327,8 +319,7 @@ Tamén convén reducir posibles correlacións temporais:
 Durante unha enquisa activa conserva copia segura de:
 
 - `data/auth.db`;
-- as claves de `keys/`;
-- `config/surveys.yml`;
-- `HMAC_SECRET`.
+- `config/config.yml` (inclúe HMAC, SMTP e claves privadas);
+- `data/auth.db`.
 
 A clave privada permite seguir emitindo códigos. A clave pública é suficiente para verificar todos os códigos xa emitidos.

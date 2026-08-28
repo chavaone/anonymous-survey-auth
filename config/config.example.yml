@@ -1,18 +1,21 @@
 app:
   title: "Credenciais para enquisas"
   database_path: "/data/auth.db"
-  hmac_secret_env: "HMAC_SECRET"
 
-  # Límite global, en memoria y sin guardar IPs. Protege el SMTP ante abuso.
-  # 0 desactiva el límite.
+  # Límite global, en memoria y sin guardar IPs. 0 lo desactiva.
   max_emails_per_minute: 120
+
+security:
+  # Generar, por ejemplo, con:
+  # python -c "import secrets; print(secrets.token_urlsafe(48))"
+  hmac_secret: "CHANGE_ME"
 
 smtp:
   host: "email-smtp.eu-west-1.amazonaws.com"
   port: 587
   security: "starttls"   # starttls | ssl | plain
-  username_env: "SMTP_USERNAME"
-  password_env: "SMTP_PASSWORD"
+  username: "CHANGE_ME"
+  password: "CHANGE_ME"
   from_email: "credenciais@enquisa.exemplo.gal"
   from_name: "Enquisas"
   timeout_seconds: 15
@@ -25,8 +28,6 @@ surveys:
     allowed_domains:
       - "edu.xunta.gal"
     form_url: "https://docs.google.com/forms/d/e/EXEMPLO/viewform"
-    private_key: "/keys/docentes-2026-private.pem"
-    public_key: "/keys/docentes-2026-public.pem"
     email_subject: "Código de participación — Enquisa ao profesorado"
     email_body: |
       Ola,
@@ -41,8 +42,12 @@ surveys:
       O sistema non garda a relación entre este código e o teu correo electrónico.
       Se ti non solicitaches este código, podes ignorar esta mensaxe.
 
-  # Para engadir outra enquisa, basta con copiar este bloque, cambiar o ID,
-  # os textos, a URL de Google Forms e as rutas das claves.
+    # Déixaas baleiras inicialmente. `init-keys` xerará e gardará ambas
+    # claves dentro deste mesmo config.yml.
+    signing:
+      private_key: ""
+      public_key: ""
+
   outra-enquisa:
     enabled: false
     title: "Outra enquisa"
@@ -50,8 +55,6 @@ surveys:
     allowed_domains:
       - "edu.xunta.gal"
     form_url: "https://docs.google.com/forms/d/e/OUTRO_EXEMPLO/viewform"
-    private_key: "/keys/outra-enquisa-private.pem"
-    public_key: "/keys/outra-enquisa-public.pem"
     email_subject: "Código de participación — Outra enquisa"
     email_body: |
       Ola,
@@ -62,3 +65,6 @@ surveys:
 
       Enquisa:
       {form_url}
+    signing:
+      private_key: ""
+      public_key: ""
