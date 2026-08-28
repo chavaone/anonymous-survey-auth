@@ -1,0 +1,64 @@
+app:
+  title: "Credenciais para enquisas"
+  database_path: "/data/auth.db"
+  hmac_secret_env: "HMAC_SECRET"
+
+  # Límite global, en memoria y sin guardar IPs. Protege el SMTP ante abuso.
+  # 0 desactiva el límite.
+  max_emails_per_minute: 120
+
+smtp:
+  host: "email-smtp.eu-west-1.amazonaws.com"
+  port: 587
+  security: "starttls"   # starttls | ssl | plain
+  username_env: "SMTP_USERNAME"
+  password_env: "SMTP_PASSWORD"
+  from_email: "credenciais@enquisa.exemplo.gal"
+  from_name: "Enquisas"
+  timeout_seconds: 15
+
+surveys:
+  docentes-2026:
+    enabled: true
+    title: "Enquisa ao profesorado galego 2026"
+    description: "Enquisa anónima dirixida a persoal con correo corporativo da Xunta."
+    allowed_domains:
+      - "edu.xunta.gal"
+    form_url: "https://docs.google.com/forms/d/e/EXEMPLO/viewform"
+    private_key: "/keys/docentes-2026-private.pem"
+    public_key: "/keys/docentes-2026-public.pem"
+    email_subject: "Código de participación — Enquisa ao profesorado"
+    email_body: |
+      Ola,
+
+      Este é o teu código único de participación:
+
+      {token}
+
+      Copia o código e introdúceo na primeira pregunta da enquisa:
+      {form_url}
+
+      O sistema non garda a relación entre este código e o teu correo electrónico.
+      Se ti non solicitaches este código, podes ignorar esta mensaxe.
+
+  # Para engadir outra enquisa, basta con copiar este bloque, cambiar o ID,
+  # os textos, a URL de Google Forms e as rutas das claves.
+  outra-enquisa:
+    enabled: false
+    title: "Outra enquisa"
+    description: "Exemplo dunha segunda enquisa."
+    allowed_domains:
+      - "edu.xunta.gal"
+    form_url: "https://docs.google.com/forms/d/e/OUTRO_EXEMPLO/viewform"
+    private_key: "/keys/outra-enquisa-private.pem"
+    public_key: "/keys/outra-enquisa-public.pem"
+    email_subject: "Código de participación — Outra enquisa"
+    email_body: |
+      Ola,
+
+      O teu código é:
+
+      {token}
+
+      Enquisa:
+      {form_url}

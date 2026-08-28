@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ app_title }}</h1>
+{% if surveys %}
+  <p>Escolle a enquisa para a que queres obter unha credencial:</p>
+  {% for survey in surveys %}
+    <div class="survey">
+      <a href="/s/{{ survey.survey_id }}">{{ survey.title }}</a>
+      {% if survey.description %}<div class="muted">{{ survey.description }}</div>{% endif %}
+    </div>
+  {% endfor %}
+{% else %}
+  <p>Non hai enquisas activas.</p>
+{% endif %}
+{% endblock %}

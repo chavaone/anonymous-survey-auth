@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="gl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ app_title }}{% endblock %}</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; color-scheme: light dark; }
+    body { max-width: 42rem; margin: 0 auto; padding: 2rem 1rem; line-height: 1.5; }
+    main { border: 1px solid #8886; border-radius: .8rem; padding: 1.4rem; }
+    h1 { font-size: 1.55rem; line-height: 1.2; }
+    label { display: block; font-weight: 650; margin: 1.2rem 0 .4rem; }
+    input[type=email] { box-sizing: border-box; width: 100%; padding: .8rem; font: inherit; }
+    button, .button { display: inline-block; margin-top: 1rem; padding: .75rem 1rem; font: inherit; font-weight: 650; cursor: pointer; }
+    .muted { opacity: .75; font-size: .95rem; }
+    .error { border-left: .3rem solid currentColor; padding-left: .8rem; font-weight: 600; }
+    .survey { margin: 1rem 0; }
+    .survey a { font-weight: 650; }
+    .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

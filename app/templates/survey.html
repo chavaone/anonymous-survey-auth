@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ survey.title }}{% endblock %}
+{% block content %}
+<h1>{{ survey.title }}</h1>
+{% if survey.description %}<p>{{ survey.description }}</p>{% endif %}
+<p>Introduce o teu correo corporativo. Enviarémosche un código único para participar na enquisa.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" action="/s/{{ survey.survey_id }}" autocomplete="on">
+  <label for="email">Correo corporativo</label>
+  <input id="email" name="email" type="email" inputmode="email" autocomplete="email" required>
+  <div class="hp" aria-hidden="true">
+    <label for="website">Non cubrir</label>
+    <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+  </div>
+  <button type="submit">Enviar código</button>
+</form>
+<p class="muted">O servizo non garda o correo nin a relación entre o correo e o código. Só conserva unha referencia criptográfica para impedir que a mesma conta obteña máis dun código nesta enquisa.</p>
+{% endblock %}
